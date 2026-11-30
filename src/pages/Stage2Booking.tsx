@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Ticket, ArrowRight, MapPin, Clock, History, Eye, CheckCircle2 } from 'lucide-react';
+import { Ticket, ArrowRight, MapPin, Clock, History, Eye } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { ticketFormColumns } from '../utils/bookingTableColumns';
 import { DataTable, ColumnDef } from '../components/common/DataTable';
 import { PageHeader } from '../components/common/PageHeader';
-import { isPendingStage2, formatDateDisplay, formatCurrency } from '../utils/columns';
+import { isPendingStage2, formatDateDisplay } from '../utils/columns';
 import { Stage2Modal } from '../components/stages/Stage2Modal';
 import { BookingDetailsDrawer } from '../components/booking/BookingDetailsDrawer';
 import { BookingRecord } from '../types';
@@ -142,48 +143,12 @@ export const Stage2Booking: React.FC = () => {
       ),
     },
     {
-      header: 'Carrier / Travels',
-      accessorKey: 'travelsName',
-      sortable: true,
-      cell: (b) => <span className="font-medium text-slate-800">{b.travelsName || '-'}</span>,
-    },
-    {
-      header: 'Per Ticket',
-      accessorKey: 'perTicketAmount',
-      sortable: true,
-      cell: (b) => (
-        <span className="text-xs font-mono text-slate-700">
-          {formatCurrency(b.perTicketAmount)}
-        </span>
-      ),
-    },
-    {
-      header: 'Total Fare',
-      accessorKey: 'totalAmount',
-      sortable: true,
-      cell: (b) => (
-        <span className="font-bold font-mono text-xs text-slate-900">
-          {formatCurrency(b.totalAmount)}
-        </span>
-      ),
-    },
-    {
-      header: 'Status',
-      accessorKey: 'status',
-      sortable: true,
-      cell: (b) => (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-          <span>{b.status || 'Confirmed'}</span>
-        </span>
-      ),
-    },
-    {
       header: 'Ticket Booked On',
       accessorKey: 'bookingTimestamp',
       sortable: true,
       cell: (b) => <span className="text-xs text-slate-500 font-mono">{formatDateDisplay(b.bookingTimestamp, true)}</span>,
     },
+    ...ticketFormColumns,
     {
       header: 'Action',
       className: 'text-right',

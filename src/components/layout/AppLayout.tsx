@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
@@ -55,7 +55,9 @@ export const AppLayout: React.FC = () => {
         />
 
         <main className="flex-1 min-w-0 overflow-hidden flex flex-col p-4 md:p-5 space-y-4">
-          <Outlet />
+          <Suspense fallback={<div role="status" className="text-sm text-slate-500">Loading page…</div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

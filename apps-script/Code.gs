@@ -159,9 +159,13 @@ function doGet(e) {
 
   try {
     if (action === "getUsers") {
-      return responseJson(handleGetUsers());
+      return responseJson(handleGetUsers(e.parameter.username, e.parameter.profiles === "1"));
     } else if (action === "getData") {
-      return responseJson(handleGetData());
+      return responseJson(e.parameter.view ? handleGetBookingList(e.parameter.view) : handleGetData());
+    } else if (action === "getBookingList") {
+      return responseJson(handleGetBookingList(e.parameter.view));
+    } else if (action === "getBooking") {
+      return responseJson(handleGetBooking(e.parameter.bookingNo));
     } else if (action === "getMaster" || action === "getMasterData") {
       return responseJson(handleGetMaster());
     } else {
@@ -464,15 +468,25 @@ function getUsersSheet(ss) {
 /**
  * Action: getUsers
  */
-function handleGetUsers() {
+function handleGetUsers(filter, profilesOnly) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = getUsersSheet(ss);
 
-  var data = sheet.getDataRange().getValues();
-  if (data.length <= 1) return [];
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return [];
+  var normalizedFilter = String(filter || "").trim().toLowerCase();
+  var data;
+  if (normalizedFilter) {
+    var matches = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    var match = matches.findIndex(function(row) { return String(row[0]).trim().toLowerCase() === normalizedFilter; });
+    if (match < 0) return [];
+    data = sheet.getRange(match + 2, 1, 1, 5).getValues();
+  } else {
+    data = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+  }
 
   var users = [];
-  for (var i = 1; i < data.length; i++) {
+  for (var i = 0; i < data.length; i++) {
     var row = data[i];
     var username = String(row[0] || "").trim();
     if (!username) continue;
@@ -519,7 +533,8 @@ function handleGetUsers() {
 
     users.push({
       username: username,
-      password: password,
+      password: profilesOnly ? undefined : password,
+      hasPassword: profilesOnly ? Boolean(password) : undefined,
       role: role,
       firmName: firmName,
       permissions: permissions
@@ -594,33 +609,102 @@ function handleGetData() {
   }
 
   var lastRow = sheet.getLastRow();
-  var lastCol = sheet.getLastColumn();
   if (lastRow <= 1) return [];
 
-  var maxCol = Math.max(lastCol, 54);
-  var range = sheet.getRange(2, 1, lastRow - 1, maxCol);
+  var range = sheet.getRange(2, 1, lastRow - 1, Math.min(sheet.getMaxColumns(), 54));
   var rows = range.getValues();
 
-  // Normalize dates to ISO / formatted strings
+  var timeZone = Session.getScriptTimeZone() || "Asia/Kolkata";
   var cleanRows = rows.map(function(row) {
     // Pad to 54 columns if needed
     while (row.length < 54) {
       row.push("");
     }
-    return row.map(function(cell) {
-      if (cell instanceof Date) {
-        return Utilities.formatDate(cell, Session.getScriptTimeZone() || "Asia/Kolkata", "yyyy-MM-dd HH:mm");
-      }
-      return cell === null || cell === undefined ? "" : cell;
-    });
+    return row.map(function(cell) { return serializeBookingCell(cell, timeZone); });
   });
 
   return cleanRows;
 }
 
+// Keep the stage markers in every view for the shared navigation counts.
+var BOOKING_SUMMARY_COLUMNS = [0, 1, 15, 27, 34, 36, 45, 50];
+var BOOKING_VIEW_COLUMNS = {
+  sidebar: [],
+  dashboard: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+  bookings: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 31, 39, 48],
+  indent: [2, 3, 4, 5, 6, 7, 8, 17, 18, 19, 20, 21, 22, 23, 24, 25],
+  ticket: [2, 3, 5, 7, 8, 11, 17, 18, 19, 20, 21, 23, 29, 30, 31, 32],
+  travel: [2, 3, 5, 6, 29, 30, 31, 32, 37, 38, 39, 40, 41, 42, 43],
+  payment: [2, 3, 31, 39, 40, 47, 48],
+  tally: [2, 3, 31, 39, 40, 48, 52, 53],
+  reports: [2, 3, 5, 7, 10, 20, 21, 29, 31, 39, 48],
+  reportExport: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 17, 20, 21, 22, 24, 29, 30, 31, 39, 40, 41, 43, 47, 48, 52, 53]
+};
+
+function serializeBookingCell(value, timeZone) {
+  if (value instanceof Date) return Utilities.formatDate(value, timeZone, "yyyy-MM-dd HH:mm");
+  return value == null ? "" : value;
+}
+
+function handleGetBookingList(view) {
+  if (!Object.prototype.hasOwnProperty.call(BOOKING_VIEW_COLUMNS, view)) throw new Error("Unknown booking view");
+  var columns = BOOKING_SUMMARY_COLUMNS.concat(BOOKING_VIEW_COLUMNS[view]).sort(function(a, b) { return a - b; });
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_FMS);
+  var lastRow = sheet ? sheet.getLastRow() : 1;
+  if (lastRow <= 1) return { columns: columns, rows: [] };
+
+  // Bridge small gaps to reduce Sheets service calls. Only projected cells go to the client.
+  var groups = [];
+  var maxColumns = sheet.getMaxColumns();
+  columns.forEach(function(column, index) {
+    if (column >= maxColumns) return;
+    var group = groups[groups.length - 1];
+    if (group && column - group.last <= 3) {
+      group.last = column;
+      group.cells.push({ column: column, index: index });
+    } else {
+      groups.push({ first: column, last: column, cells: [{ column: column, index: index }] });
+    }
+  });
+  var timeZone = Session.getScriptTimeZone() || "Asia/Kolkata";
+  var rows = Array.from({ length: lastRow - 1 }, function() { return new Array(columns.length).fill(""); });
+  groups.forEach(function(group) {
+    var values = sheet.getRange(2, group.first + 1, rows.length, group.last - group.first + 1).getValues();
+    values.forEach(function(cells, index) {
+      group.cells.forEach(function(cell) {
+        rows[index][cell.index] = serializeBookingCell(cells[cell.column - group.first], timeZone);
+      });
+    });
+  });
+  return {
+    columns: columns,
+    // Keep template headings for clients that need to locate the first booking.
+    rows: rows.filter(function(row, index) { return index < 5 || String(row[1]).trim() !== ""; })
+  };
+}
+
+function findBookingRow(sheet, bookingNo) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1 || !bookingNo) return null;
+  var range = sheet.getRange(2, 2, lastRow - 1, 1);
+  var match = range.createTextFinder(String(bookingNo)).matchEntireCell(true).matchCase(true).findNext();
+  if (match) return match;
+  var index = range.getValues().findIndex(function(row) { return String(row[0]).trim() === bookingNo; });
+  return index < 0 ? null : sheet.getRange(index + 2, 2);
+}
+
+function handleGetBooking(bookingNo) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_FMS);
+  var match = sheet && findBookingRow(sheet, bookingNo);
+  if (!match) return { status: "error", message: "Booking not found" };
+  var row = sheet.getRange(match.getRow(), 1, 1, Math.min(54, sheet.getMaxColumns())).getValues()[0];
+  var timeZone = Session.getScriptTimeZone() || "Asia/Kolkata";
+  return { row: row.map(function(value) { return serializeBookingCell(value, timeZone); }) };
+}
+
 /**
  * Action: createBooking
- * Appends a new 54-column row (cols 0-13)
+ * Appends the initial booking fields (cols 0-13)
  */
 function handleCreateBooking(payload) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -630,7 +714,7 @@ function handleCreateBooking(payload) {
     sheet = ss.getSheetByName(SHEET_FMS);
   }
 
-  var newRow = new Array(54).fill("");
+  var newRow = new Array(14).fill("");
   var timestamp = formatCurrentDateTime();
 
   newRow[0] = timestamp;
@@ -653,7 +737,8 @@ function handleCreateBooking(payload) {
   return {
     status: "success",
     message: "Booking " + payload.bookingNo + " created successfully",
-    bookingNo: payload.bookingNo
+    bookingNo: payload.bookingNo,
+    timestamp: timestamp
   };
 }
 
@@ -674,85 +759,50 @@ function handleUpdateActual(payload) {
     return { status: "error", message: "bookingNo is required" };
   }
 
-  var lastRow = sheet.getLastRow();
-  if (lastRow <= 1) {
-    return { status: "error", message: "No data rows in FMS sheet" };
-  }
-
-  // Find row matching bookingNo in Column B (index 2 in 1-based index)
-  var bookingColValues = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
-  var rowIndex = -1;
-  for (var i = 0; i < bookingColValues.length; i++) {
-    if (String(bookingColValues[i][0]).trim() === bookingNo) {
-      rowIndex = i + 2; // 1-based index in sheet
-      break;
-    }
-  }
-
-  if (rowIndex === -1) {
-    return { status: "error", message: "Booking " + bookingNo + " not found in sheet" };
-  }
-
-  var timestamp = formatCurrentDateTime();
-
-  if (stage === 1) {
-    // Stage 1: Indent Form (timestamp col 15, data cols 17-25)
-    // In 1-based sheet columns: 16 is col 15, 18 is col 17, etc.
-    sheet.getRange(rowIndex, 16).setValue(timestamp); // col 15
-    sheet.getRange(rowIndex, 18).setValue(payload.trpNo || ""); // col 17
-    sheet.getRange(rowIndex, 19).setValue(payload.personName || ""); // col 18
-    sheet.getRange(rowIndex, 20).setValue(payload.noOfPersons || 1); // col 19
-    sheet.getRange(rowIndex, 21).setValue(payload.from || ""); // col 20
-    sheet.getRange(rowIndex, 22).setValue(payload.to || ""); // col 21
-    sheet.getRange(rowIndex, 23).setValue(payload.typeOfTravel || ""); // col 22
-    sheet.getRange(rowIndex, 24).setValue(payload.departureDate || ""); // col 23
-    sheet.getRange(rowIndex, 25).setValue(payload.reason || ""); // col 24
-    if (payload.uploadedFileUrl) {
-      sheet.getRange(rowIndex, 26).setValue(payload.uploadedFileUrl); // col 25
-    }
-  } else if (stage === 2) {
-    // Stage 2: Booking of Ticket (timestamp col 27, data cols 29-32)
-    // 1-based: 28 is col 27, 30 is col 29, 31 is col 30, 32 is col 31, 33 is col 32
-    sheet.getRange(rowIndex, 28).setValue(timestamp); // col 27
-    sheet.getRange(rowIndex, 30).setValue(payload.travelsName || ""); // col 29
-    sheet.getRange(rowIndex, 31).setValue(payload.perTicketAmount || 0); // col 30
-    sheet.getRange(rowIndex, 32).setValue(payload.totalAmount || 0); // col 31
-    sheet.getRange(rowIndex, 33).setValue(payload.status || "Confirmed"); // col 32
-  } else if (stage === 3) {
-    // Stage 3: Travel Completed/Cancelled (timestamp col 34, data cols 36-43)
-    // 1-based: 35 is col 34, 37 is col 36, etc.
-    sheet.getRange(rowIndex, 35).setValue(timestamp); // col 34
-    sheet.getRange(rowIndex, 37).setValue(payload.statusOfTravel || "Travelled"); // col 36
-    sheet.getRange(rowIndex, 38).setValue(payload.travelsName || ""); // col 37
-    sheet.getRange(rowIndex, 39).setValue(payload.perTicketAmount || 0); // col 38
-    sheet.getRange(rowIndex, 40).setValue(payload.totalAmount || 0); // col 39
-    sheet.getRange(rowIndex, 41).setValue(payload.billNumber || ""); // col 40
-    sheet.getRange(rowIndex, 42).setValue(payload.typeOfBill || ""); // col 41
-    if (payload.copyOfBillUrl) {
-      sheet.getRange(rowIndex, 43).setValue(payload.copyOfBillUrl); // col 42
-    }
-    sheet.getRange(rowIndex, 44).setValue(payload.charges || 0); // col 43
-  } else if (stage === 4) {
-    // Stage 4: Get Payment (timestamp col 45, data cols 47-48)
-    // 1-based: 46 is col 45, 48 is col 47, 49 is col 48
-    sheet.getRange(rowIndex, 46).setValue(timestamp); // col 45
-    sheet.getRange(rowIndex, 48).setValue(payload.status2 || "Received"); // col 47
-    sheet.getRange(rowIndex, 49).setValue(payload.amountPaid || 0); // col 48
-  } else if (stage === 5) {
-    // Stage 5: Tally Entry (timestamp col 50, data cols 52-53)
-    // 1-based: 51 is col 50, 53 is col 52, 54 is col 53
-    sheet.getRange(rowIndex, 51).setValue(timestamp); // col 50
-    sheet.getRange(rowIndex, 53).setValue(payload.status3 || "Completed"); // col 52
-    sheet.getRange(rowIndex, 54).setValue(payload.remark || ""); // col 53
-  } else {
+  if (stage < 1 || stage > 5 || stage % 1 !== 0 || !isFinite(stage)) {
     return { status: "error", message: "Invalid stage: " + stage };
   }
+
+  var match = findBookingRow(sheet, bookingNo);
+  if (!match) return { status: "error", message: "Booking " + bookingNo + " not found in sheet" };
+  var rowIndex = match.getRow();
+  var timestamp = formatCurrentDateTime();
+  var timestampColumns = [16, 28, 35, 46, 51];
+  var startColumns = [18, 30, 37, 48, 53];
+  var values;
+
+  if (stage === 1) {
+    values = [
+      payload.trpNo || "", payload.personName || "", payload.noOfPersons || 1,
+      payload.from || "", payload.to || "", payload.typeOfTravel || "",
+      payload.departureDate || "", payload.reason || ""
+    ];
+    if (payload.uploadedFileUrl) values.push(payload.uploadedFileUrl);
+  } else if (stage === 2) {
+    values = [payload.travelsName || "", payload.perTicketAmount || 0, payload.totalAmount || 0, payload.status || "Confirmed"];
+  } else if (stage === 3) {
+    var billUrl = payload.copyOfBillUrl || sheet.getRange(rowIndex, 43).getValue();
+    values = [
+      payload.statusOfTravel || "Travelled", payload.travelsName || "",
+      payload.perTicketAmount || 0, payload.totalAmount || 0, payload.billNumber || "",
+      payload.typeOfBill || "", billUrl, payload.charges || 0
+    ];
+  } else if (stage === 4) {
+    values = [payload.status2 || "Received", payload.amountPaid || 0];
+  } else {
+    values = [payload.status3 || "Completed", payload.remark || ""];
+  }
+
+  // Keep the timestamp unchanged if the field write fails.
+  sheet.getRange(rowIndex, startColumns[stage - 1], 1, values.length).setValues([values]);
+  sheet.getRange(rowIndex, timestampColumns[stage - 1]).setValue(timestamp);
 
   return {
     status: "success",
     message: "Stage " + stage + " updated successfully for " + bookingNo,
     bookingNo: bookingNo,
-    stage: stage
+    stage: stage,
+    timestamp: timestamp
   };
 }
 

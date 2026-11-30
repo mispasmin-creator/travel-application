@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, Sparkles, Calendar, Clock, Users, Building, Tag, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useData } from '../../context/DataContext';
-import { createBooking } from '../../services/api';
+import { useData, useMasterData } from '../../context/DataContext';
 import toast from 'react-hot-toast';
 
 interface NewBookingModalProps {
@@ -10,25 +9,47 @@ interface NewBookingModalProps {
   onClose: () => void;
 }
 
-export const NewBookingModal: React.FC<NewBookingModalProps> = ({ isOpen, onClose }) => {
-  const { user } = useAuth();
-  const { refreshData, masterData, refreshMasterData } = useData();
+const generateBookingNumber = () => {
+  const random = Math.floor(1000 + Math.random() * 9000);
+  return `BK-${new Date().getFullYear()}-${random}`;
+};
 
-  const [bookingNo, setBookingNo] = useState('');
-  const [firmName, setFirmName] = useState('');
+export const NewBookingModal: React.FC<NewBookingModalProps> = ({ isOpen, onClose }) => (
+  isOpen ? <NewBookingForm onClose={onClose} /> : null
+);
+
+const NewBookingForm: React.FC<Pick<NewBookingModalProps, 'onClose'>> = ({ onClose }) => {
+  const { user } = useAuth();
+  const { saveBooking, refreshMasterData } = useData();
+  const masterData = useMasterData();
+
+  const [bookingNo, setBookingNo] = useState(generateBookingNumber);
+  const [selectedFirm, setFirmName] = useState<string>();
   const [headTraveler, setHeadTraveler] = useState('');
   const [otherTravelers, setOtherTravelers] = useState('');
-  const [flightDate, setFlightDate] = useState('');
-  const [flightTime, setFlightTime] = useState('');
+  const [flightDate, setFlightDate] = useState(() => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return tomorrow.toISOString().split('T')[0];
+  });
+  const [flightTime, setFlightTime] = useState('10:00');
   const [noOfTickets, setNoOfTickets] = useState(1);
-  const [typeOfBooking, setTypeOfBooking] = useState('Flight');
-  const [bookedBy, setBookedBy] = useState('');
+  const [selectedType, setTypeOfBooking] = useState<string>();
+  const [selectedBooker, setBookedBy] = useState<string>();
   const [agentName, setAgentName] = useState('');
   const [agentRate, setAgentRate] = useState<number | ''>('');
   const [selfName, setSelfName] = useState('');
   const [selfRate, setSelfRate] = useState<number | ''>('');
   const [submitting, setSubmitting] = useState(false);
   const [syncingMaster, setSyncingMaster] = useState(false);
+
+  const firmName = selectedFirm ?? (user?.firmName && user.firmName !== 'All'
+    ? user.firmName
+    : masterData.firmNames[0] || 'Global Enterprises Ltd');
+  const typeOfBooking = selectedType ?? (masterData.typesOfBooking[0] || 'Flight');
+  const bookedBy = selectedBooker ?? (user?.username && masterData.bookedBy.includes(user.username)
+    ? user.username
+    : masterData.bookedBy[0] || user?.username || '');
 
   const handleSyncMaster = async () => {
     setSyncingMaster(true);
@@ -42,56 +63,9 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({ isOpen, onClos
     }
   };
 
-  const generateBookingNumber = () => {
-    const random = Math.floor(1000 + Math.random() * 9000);
-    const datePart = new Date().getFullYear();
-    setBookingNo(`BK-${datePart}-${random}`);
-  };
-
-  useEffect(() => {
-    if (isOpen) {
-      generateBookingNumber();
-
-      // Initial Firm Name
-      if (user?.firmName && user.firmName !== 'All') {
-        setFirmName(user.firmName);
-      } else if (masterData.firmNames.length > 0) {
-        setFirmName(masterData.firmNames[0]);
-      } else {
-        setFirmName('Global Enterprises Ltd');
-      }
-
-      // Initial Booked By
-      if (user?.username && masterData.bookedBy.includes(user.username)) {
-        setBookedBy(user.username);
-      } else if (masterData.bookedBy.length > 0) {
-        setBookedBy(masterData.bookedBy[0]);
-      } else {
-        setBookedBy(user?.username || '');
-      }
-
-      // Initial Type of Booking
-      if (masterData.typesOfBooking.length > 0) {
-        setTypeOfBooking(masterData.typesOfBooking[0]);
-      } else {
-        setTypeOfBooking('Flight');
-      }
-
-      setHeadTraveler('');
-
-      // Default to tomorrow's date
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      setFlightDate(tomorrow.toISOString().split('T')[0]);
-      setFlightTime('10:00');
-    }
-  }, [isOpen, user, masterData]);
-
   const isOtherTraveler = headTraveler.trim().toLowerCase() === 'other';
   const isAgent = bookedBy.trim().toLowerCase().includes('agent');
   const isSelf = bookedBy.trim().toLowerCase().includes('self');
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,7 +81,7 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({ isOpen, onClos
 
     setSubmitting(true);
     try {
-      const res = await createBooking({
+      const res = await saveBooking({
         bookingNo: bookingNo.trim(),
         firmName: firmName.trim(),
         headTraveler: headTraveler.trim(),
@@ -123,9 +97,8 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({ isOpen, onClos
         selfRate: isSelf && selfRate !== '' ? Number(selfRate) : undefined,
       });
 
-      if (res.success !== false) {
+      if (res.success) {
         toast.success(`Booking ${bookingNo} created successfully!`);
-        await refreshData();
         onClose();
       } else {
         toast.error(res.message || 'Failed to create booking');
@@ -184,7 +157,7 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({ isOpen, onClos
                 <label className="text-xs font-semibold text-slate-700">Booking No *</label>
                 <button
                   type="button"
-                  onClick={generateBookingNumber}
+                  onClick={() => setBookingNo(generateBookingNumber())}
                   className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer"
                 >
                   Generate New

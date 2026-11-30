@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { User, UserPermissions } from '../types';
 import { fetchUsers, saveUser } from '../services/api';
-import { useData } from '../context/DataContext';
+import { useMasterData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader } from '../components/common/PageHeader';
 import { KpiCard } from '../components/common/KpiCard';
@@ -35,7 +35,6 @@ const AVAILABLE_PAGES: { key: keyof UserPermissions; label: string; description:
 ];
 
 export const UserManagement: React.FC = () => {
-  const { masterData } = useData();
   const { user: currentUser } = useAuth();
 
   const [users, setUsers] = useState<User[]>([]);
@@ -45,6 +44,7 @@ export const UserManagement: React.FC = () => {
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
+  const masterData = useMasterData(modalOpen);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -166,18 +166,21 @@ export const UserManagement: React.FC = () => {
 
     setSubmitting(true);
     try {
+      const profile = { username: username.trim(), role: role.trim(), firmName: firmName.trim(), permissions };
       const res = await saveUser({
-        username: username.trim(),
+        ...profile,
         password: password.trim() ? password.trim() : undefined,
-        role: role.trim(),
-        firmName: firmName.trim(),
-        permissions,
       });
 
-      if (res.success !== false) {
+      if (res.success) {
+        setUsers(current => {
+          const index = current.findIndex(user => user.username.toLowerCase() === profile.username.toLowerCase());
+          const saved = { ...profile, hasPassword: password.trim() ? true : current[index]?.hasPassword };
+          if (index < 0) return [...current, saved];
+          return current.map((user, position) => position === index ? saved : user);
+        });
         toast.success(editingUser ? `User ${username} updated!` : `User ${username} added!`);
         setModalOpen(false);
-        await loadUsers(true);
       } else {
         toast.error(res.message || 'Failed to save user');
       }
@@ -278,6 +281,7 @@ export const UserManagement: React.FC = () => {
             <thead>
               <tr className="sticky top-0 bg-slate-100 z-20 border-b border-slate-300 text-[11px] font-semibold text-slate-700 uppercase tracking-wider whitespace-nowrap">
                 <th className="px-4 py-2.5">User</th>
+                <th className="px-4 py-2.5">Password Status</th>
                 <th className="px-4 py-2.5">Role</th>
                 <th className="px-4 py-2.5">Firm Access</th>
                 <th className="px-4 py-2.5">Permissions Granted</th>
@@ -288,14 +292,14 @@ export const UserManagement: React.FC = () => {
               {loading ? (
                 Array.from({ length: 4 }).map((_, i) => (
                   <tr key={i} className="animate-pulse">
-                    <td colSpan={5} className="px-4 py-4">
+                    <td colSpan={6} className="px-4 py-4">
                       <div className="h-4 bg-slate-100 rounded w-3/4"></div>
                     </td>
                   </tr>
                 ))
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-500 text-xs">
+                  <td colSpan={6} className="py-12 text-center text-slate-500 text-xs">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <p className="font-semibold text-slate-700">No user accounts found in Google Sheet.</p>
                       <p className="text-slate-400">Ensure the 'Users' or 'Login Page' tab has user records, or click below to refresh.</p>
@@ -311,15 +315,13 @@ export const UserManagement: React.FC = () => {
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400 text-xs">
+                  <td colSpan={6} className="py-12 text-center text-slate-400 text-xs">
                     No users found matching "{searchQuery}".
                   </td>
                 </tr>
               ) : (
                 filteredUsers.map((u) => {
-                  const permCount = u.permissions
-                    ? Object.values(u.permissions).filter(Boolean).length
-                    : 0;
+                  const granted = AVAILABLE_PAGES.filter(page => u.permissions?.[page.key]);
                   const isCurrent = currentUser?.username?.toLowerCase() === u.username.toLowerCase();
 
                   return (
@@ -336,6 +338,9 @@ export const UserManagement: React.FC = () => {
                             )}
                           </div>
                         </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-700">
+                        {u.hasPassword === undefined ? '—' : u.hasPassword ? 'Set' : 'Not set'}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -355,9 +360,7 @@ export const UserManagement: React.FC = () => {
                         {u.firmName || 'All Firms'}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                          {permCount} / {AVAILABLE_PAGES.length} pages
-                        </span>
+                        <span className="text-xs text-slate-700">{granted.map(page => page.label).join(', ') || '—'}</span>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, FileText, CheckCircle2 } from 'lucide-react';
 import { BookingRecord } from '../../types';
-import { updateActual, uploadFile } from '../../services/api';
+import { uploadFile } from '../../services/api';
 import { FileUpload } from '../common/FileUpload';
 import { useData } from '../../context/DataContext';
 import { cleanDateForInput } from '../../utils/columns';
@@ -14,7 +14,7 @@ interface Stage1ModalProps {
 }
 
 export const Stage1Modal: React.FC<Stage1ModalProps> = ({ booking, isOpen, onClose }) => {
-  const { refreshData } = useData();
+  const { saveStage } = useData();
 
   const [trpNo, setTrpNo] = useState('');
   const [personName, setPersonName] = useState('');
@@ -66,7 +66,7 @@ export const Stage1Modal: React.FC<Stage1ModalProps> = ({ booking, isOpen, onClo
         }
       }
 
-      const res = await updateActual(booking.bookingNo, 1, {
+      const res = await saveStage(booking.bookingNo, 1, {
         trpNo,
         personName,
         noOfPersons: Number(noOfPersons),
@@ -80,7 +80,6 @@ export const Stage1Modal: React.FC<Stage1ModalProps> = ({ booking, isOpen, onClo
 
       if (res.success || (res as any)?.status === 'success') {
         toast.success(res.message || 'Stage 1: Indent processed successfully!');
-        await refreshData();
         onClose();
       } else {
         toast.error(res.message || 'Failed to update Stage 1 Indent');

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { BookCheck, ArrowRight, CheckCircle2, Clock, History, Eye } from 'lucide-react';
+import { BookCheck, ArrowRight, Clock, History, Eye } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { tallyFormColumns } from '../utils/bookingTableColumns';
 import { DataTable, ColumnDef } from '../components/common/DataTable';
 import { PageHeader } from '../components/common/PageHeader';
-import { StatusBadge } from '../components/common/StatusBadge';
 import { isPendingStage5, formatDateDisplay, formatCurrency } from '../utils/columns';
 import { Stage5Modal } from '../components/stages/Stage5Modal';
 import { BookingDetailsDrawer } from '../components/booking/BookingDetailsDrawer';
@@ -132,23 +132,12 @@ export const Stage5Tally: React.FC = () => {
       ),
     },
     {
-      header: 'Tally Status',
-      accessorKey: 'status3',
-      sortable: true,
-      cell: (b) => <StatusBadge status={b.status3 || 'Entry Done'} size="sm" />,
-    },
-    {
-      header: 'Remark',
-      accessorKey: 'remark',
-      sortable: true,
-      cell: (b) => <span className="text-xs text-slate-600 max-w-[200px] truncate block">{b.remark || '-'}</span>,
-    },
-    {
       header: 'Closed Out On',
       accessorKey: 'tallyTimestamp',
       sortable: true,
       cell: (b) => <span className="text-xs text-slate-500 font-mono">{formatDateDisplay(b.tallyTimestamp, true)}</span>,
     },
+    ...tallyFormColumns,
     {
       header: 'Action',
       className: 'text-right',

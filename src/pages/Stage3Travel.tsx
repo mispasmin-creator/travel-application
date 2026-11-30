@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { PlaneTakeoff, ArrowRight, CheckCircle2, Clock, History, Eye, XCircle } from 'lucide-react';
+import { PlaneTakeoff, ArrowRight, Clock, History, Eye } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { travelFormColumns } from '../utils/bookingTableColumns';
 import { DataTable, ColumnDef } from '../components/common/DataTable';
 import { PageHeader } from '../components/common/PageHeader';
 import { StatusBadge } from '../components/common/StatusBadge';
@@ -124,53 +125,12 @@ export const Stage3Travel: React.FC = () => {
       ),
     },
     {
-      header: 'Status of Travel',
-      accessorKey: 'statusOfTravel',
-      sortable: true,
-      cell: (b) => <StatusBadge status={b.statusOfTravel} isCancelled={b.isCancelled} size="sm" />,
-    },
-    {
-      header: 'Bill Number',
-      accessorKey: 'billNumber',
-      sortable: true,
-      cell: (b) => (
-        <span className="font-mono font-semibold text-xs text-slate-800">
-          {b.billNumber || '-'}
-        </span>
-      ),
-    },
-    {
-      header: 'Bill Type',
-      accessorKey: 'typeOfBill',
-      sortable: true,
-      cell: (b) => <span className="text-xs text-slate-700">{b.typeOfBill || '-'}</span>,
-    },
-    {
-      header: 'Total Bill Amount',
-      accessorKey: 'totalAmountStage3',
-      sortable: true,
-      cell: (b) => (
-        <span className="font-bold font-mono text-xs text-slate-900">
-          {formatCurrency(b.totalAmountStage3 || b.totalAmount)}
-        </span>
-      ),
-    },
-    {
-      header: 'Charges',
-      accessorKey: 'charges',
-      sortable: true,
-      cell: (b) => (
-        <span className="text-xs font-mono text-slate-500">
-          {b.charges ? formatCurrency(b.charges) : '-'}
-        </span>
-      ),
-    },
-    {
       header: 'Recorded On',
       accessorKey: 'travelTimestamp',
       sortable: true,
       cell: (b) => <span className="text-xs text-slate-500 font-mono">{formatDateDisplay(b.travelTimestamp, true)}</span>,
     },
+    ...travelFormColumns,
     {
       header: 'Action',
       className: 'text-right',

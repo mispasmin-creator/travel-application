@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { Plus, Eye, Filter, Clock, History, Layers, FileSpreadsheet } from 'lucide-react';
+import { Plus, Eye, Clock, History, Layers, FileSpreadsheet } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { bookingFormColumns } from '../utils/bookingTableColumns';
 import { useAuth } from '../context/AuthContext';
 import { DataTable, ColumnDef } from '../components/common/DataTable';
 import { StatusBadge } from '../components/common/StatusBadge';
@@ -8,7 +9,7 @@ import { PageHeader } from '../components/common/PageHeader';
 import { NewBookingModal } from '../components/booking/NewBookingModal';
 import { BookingDetailsDrawer } from '../components/booking/BookingDetailsDrawer';
 import { BookingRecord } from '../types';
-import { formatDateDisplay, formatCurrency } from '../utils/columns';
+import { formatCurrency } from '../utils/columns';
 
 export const BookingDetails: React.FC = () => {
   const { bookings, loading } = useData();
@@ -66,51 +67,7 @@ export const BookingDetails: React.FC = () => {
   };
 
   const columns: ColumnDef<BookingRecord>[] = [
-    {
-      header: 'Booking No',
-      accessorKey: 'bookingNo',
-      sortable: true,
-      cell: (b) => <span className="font-mono font-bold text-indigo-700">{b.bookingNo}</span>,
-    },
-    {
-      header: 'Firm Name',
-      accessorKey: 'firmName',
-      sortable: true,
-      cell: (b) => <span className="font-medium text-slate-800">{b.firmName}</span>,
-    },
-    {
-      header: 'Head Traveler',
-      accessorKey: 'headTraveler',
-      sortable: true,
-      cell: (b) => (
-        <div>
-          <p className="font-semibold text-slate-900">{b.headTraveler}</p>
-          {b.otherTravelers && (
-            <p className="text-[11px] text-slate-400 truncate max-w-[150px]">{b.otherTravelers}</p>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: 'Travel Date',
-      accessorKey: 'flightDate',
-      sortable: true,
-      cell: (b) => (
-        <span className="text-xs text-slate-500 font-mono">
-          {formatDateDisplay(b.flightDate)} {b.flightTime && `(${b.flightTime})`}
-        </span>
-      ),
-    },
-    {
-      header: 'Tickets',
-      accessorKey: 'noOfTickets',
-      sortable: true,
-      cell: (b) => (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md font-bold text-xs bg-slate-100 text-slate-700 border border-slate-200 font-mono">
-          {b.noOfTickets} {b.typeOfBooking}
-        </span>
-      ),
-    },
+    ...bookingFormColumns,
     {
       header: 'Workflow Stage',
       cell: (b) => <StatusBadge stage={b.currentStage} isCancelled={b.isCancelled} />,

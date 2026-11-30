@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { FileText, ArrowRight, Clock, History, Eye, MapPin, CheckCircle2 } from 'lucide-react';
+import { FileText, ArrowRight, Clock, History, Eye } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { indentFormColumns } from '../utils/bookingTableColumns';
 import { DataTable, ColumnDef } from '../components/common/DataTable';
 import { PageHeader } from '../components/common/PageHeader';
 import { isPendingStage1, formatDateDisplay } from '../utils/columns';
@@ -108,16 +109,6 @@ export const Stage1Indent: React.FC = () => {
       cell: (b) => <span className="font-mono font-bold text-xs text-indigo-700">{b.bookingNo}</span>,
     },
     {
-      header: 'TRP No',
-      accessorKey: 'trpNo',
-      sortable: true,
-      cell: (b) => (
-        <span className="font-mono font-semibold text-xs text-slate-800">
-          {b.trpNo || '-'}
-        </span>
-      ),
-    },
-    {
       header: 'Traveler / Firm',
       accessorKey: 'personName',
       sortable: true,
@@ -129,38 +120,12 @@ export const Stage1Indent: React.FC = () => {
       ),
     },
     {
-      header: 'Route (From → To)',
-      cell: (b) => (
-        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-800">
-          <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-          <span>{b.from || '-'}</span>
-          <span className="text-slate-400">→</span>
-          <span>{b.to || '-'}</span>
-        </div>
-      ),
-    },
-    {
-      header: 'Travel Date',
-      accessorKey: 'departureDate',
-      sortable: true,
-      cell: (b) => (
-        <span className="text-xs font-mono text-slate-500">
-          {formatDateDisplay(b.departureDate || b.flightDate)}
-        </span>
-      ),
-    },
-    {
-      header: 'Travel Type',
-      accessorKey: 'typeOfTravel',
-      sortable: true,
-      cell: (b) => <span className="text-xs font-medium text-slate-700">{b.typeOfTravel || '-'}</span>,
-    },
-    {
       header: 'Indent Done On',
       accessorKey: 'indentTimestamp',
       sortable: true,
       cell: (b) => <span className="text-xs text-slate-500 font-mono">{formatDateDisplay(b.indentTimestamp, true)}</span>,
     },
+    ...indentFormColumns,
     {
       header: 'Action',
       className: 'text-right',

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, BookCheck, CheckCircle2 } from 'lucide-react';
 import { BookingRecord } from '../../types';
-import { updateActual } from '../../services/api';
 import { useData } from '../../context/DataContext';
 import { formatCurrency } from '../../utils/columns';
 import toast from 'react-hot-toast';
@@ -13,7 +12,7 @@ interface Stage5ModalProps {
 }
 
 export const Stage5Modal: React.FC<Stage5ModalProps> = ({ booking, isOpen, onClose }) => {
-  const { refreshData } = useData();
+  const { saveStage } = useData();
 
   const [status3, setStatus3] = useState('Tally Reconciled');
   const [remark, setRemark] = useState('');
@@ -37,14 +36,13 @@ export const Stage5Modal: React.FC<Stage5ModalProps> = ({ booking, isOpen, onClo
 
     setSubmitting(true);
     try {
-      const res = await updateActual(booking.bookingNo, 5, {
+      const res = await saveStage(booking.bookingNo, 5, {
         status3,
         remark: remark.trim(),
       });
 
       if (res.success !== false) {
         toast.success(`Booking ${booking.bookingNo} reconciled and closed out in Tally!`);
-        await refreshData();
         onClose();
       } else {
         toast.error(res.message || 'Failed to record Tally entry');

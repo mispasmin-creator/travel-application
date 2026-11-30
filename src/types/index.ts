@@ -14,6 +14,7 @@ export interface UserPermissions {
 export interface User {
   username: string;
   password?: string;
+  hasPassword?: boolean;
   role: string;
   firmName: string;
   permissions: UserPermissions;

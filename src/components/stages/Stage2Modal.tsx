@@ -1,9 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, Ticket, CheckCircle2, Calculator } from 'lucide-react';
 import { BookingRecord } from '../../types';
-import { updateActual } from '../../services/api';
-import { useData } from '../../context/DataContext';
-import { formatCurrency } from '../../utils/columns';
+import { useData, useMasterData } from '../../context/DataContext';
+import { COLS, formatCurrency, hasValue } from '../../utils/columns';
 import toast from 'react-hot-toast';
 
 interface Stage2ModalProps {
@@ -12,28 +11,25 @@ interface Stage2ModalProps {
   onClose: () => void;
 }
 
-export const Stage2Modal: React.FC<Stage2ModalProps> = ({ booking, isOpen, onClose }) => {
-  const { refreshData, masterData } = useData();
+export const Stage2Modal: React.FC<Stage2ModalProps> = ({ booking, isOpen, onClose }) => (
+  isOpen && booking ? <Stage2Form key={booking.bookingNo} booking={booking} onClose={onClose} /> : null
+);
+
+const Stage2Form: React.FC<{ booking: BookingRecord; onClose: () => void }> = ({ booking, onClose }) => {
+  const { saveStage } = useData();
+  const masterData = useMasterData();
 
   const statusOptions = (masterData.bookingStatuses && masterData.bookingStatuses.length > 0)
     ? masterData.bookingStatuses
     : ['Booked', 'Cancelled', 'Booked And Cancel'];
 
-  const [travelsName, setTravelsName] = useState('');
-  const [perTicketAmount, setPerTicketAmount] = useState<number | ''>('');
-  const [totalAmount, setTotalAmount] = useState<number | ''>('');
-  const [status, setStatus] = useState('Booked');
+  const [travelsName, setTravelsName] = useState(booking.travelsName);
+  const [perTicketAmount, setPerTicketAmount] = useState<number | ''>(() =>
+    hasValue(booking.rawRow[COLS.PER_TICKET_AMOUNT_S2]) ? Number(booking.perTicketAmount) : Number(booking.agentRate) || '');
+  const [totalAmount, setTotalAmount] = useState<number | ''>(() =>
+    hasValue(booking.rawRow[COLS.TOTAL_AMOUNT_S2]) ? Number(booking.totalAmount) : '');
+  const [status, setStatus] = useState(booking.status || statusOptions[0] || 'Booked');
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (booking && isOpen) {
-      setTravelsName(booking.travelsName || '');
-      setPerTicketAmount(booking.perTicketAmount !== '' ? Number(booking.perTicketAmount) : (Number(booking.agentRate) || ''));
-      setTotalAmount(booking.totalAmount !== '' ? Number(booking.totalAmount) : '');
-      const defaultStatus = booking.status || statusOptions[0] || 'Booked';
-      setStatus(defaultStatus);
-    }
-  }, [booking, isOpen, statusOptions]);
 
   // Automatically update Total Amount when Per Ticket Amount changes
   const handlePerTicketChange = (val: string) => {
@@ -44,8 +40,6 @@ export const Stage2Modal: React.FC<Stage2ModalProps> = ({ booking, isOpen, onClo
       setTotalAmount(num * tickets);
     }
   };
-
-  if (!isOpen || !booking) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,7 +53,7 @@ export const Stage2Modal: React.FC<Stage2ModalProps> = ({ booking, isOpen, onClo
       const tickets = Number(booking.noOfTickets) || 1;
       const finalTotal = totalAmount !== '' ? Number(totalAmount) : (Number(perTicketAmount) * tickets);
 
-      const res = await updateActual(booking.bookingNo, 2, {
+      const res = await saveStage(booking.bookingNo, 2, {
         travelsName: travelsName.trim(),
         perTicketAmount: Number(perTicketAmount),
         totalAmount: finalTotal,
@@ -68,7 +62,6 @@ export const Stage2Modal: React.FC<Stage2ModalProps> = ({ booking, isOpen, onClo
 
       if (res.success !== false) {
         toast.success(`Ticket booking recorded for ${booking.bookingNo}!`);
-        await refreshData();
         onClose();
       } else {
         toast.error(res.message || 'Failed to record ticket booking');
@@ -183,7 +176,7 @@ export const Stage2Modal: React.FC<Stage2ModalProps> = ({ booking, isOpen, onClo
               onChange={(e) => setStatus(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all"
             >
-              {statusOptions.map((opt) => (
+              {(statusOptions.includes(status) ? statusOptions : [...statusOptions, status]).map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>

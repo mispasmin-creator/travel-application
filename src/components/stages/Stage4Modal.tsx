@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { X, CreditCard, CheckCircle2 } from 'lucide-react';
 import { BookingRecord } from '../../types';
-import { updateActual } from '../../services/api';
-import { useData } from '../../context/DataContext';
-import { formatCurrency } from '../../utils/columns';
+import { useData, useMasterData } from '../../context/DataContext';
+import { COLS, formatCurrency, hasValue } from '../../utils/columns';
 import toast from 'react-hot-toast';
 
 interface Stage4ModalProps {
@@ -12,8 +11,13 @@ interface Stage4ModalProps {
   onClose: () => void;
 }
 
-export const Stage4Modal: React.FC<Stage4ModalProps> = ({ booking, isOpen, onClose }) => {
-  const { refreshData, masterData } = useData();
+export const Stage4Modal: React.FC<Stage4ModalProps> = ({ booking, isOpen, onClose }) => (
+  isOpen && booking ? <Stage4Form key={booking.bookingNo} booking={booking} onClose={onClose} /> : null
+);
+
+const Stage4Form: React.FC<{ booking: BookingRecord; onClose: () => void }> = ({ booking, onClose }) => {
+  const { saveStage } = useData();
+  const masterData = useMasterData();
 
   const paymentStatusOptions = useMemo(() => {
     const list = [...(masterData?.paymentStatuses || [])];
@@ -26,23 +30,12 @@ export const Stage4Modal: React.FC<Stage4ModalProps> = ({ booking, isOpen, onClo
     return list;
   }, [masterData?.paymentStatuses, booking?.status2]);
 
-  const [status2, setStatus2] = useState('Paid in Full');
-  const [amountPaid, setAmountPaid] = useState<number | ''>('');
+  const [status2, setStatus2] = useState(booking.status2 || paymentStatusOptions[0] || 'Paid in Full');
+  const [amountPaid, setAmountPaid] = useState<number | ''>(() =>
+    hasValue(booking.rawRow[COLS.AMOUNT_PAID])
+      ? Number(booking.amountPaid)
+      : Number(booking.totalAmountStage3) || Number(booking.totalAmount) || '');
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (booking && isOpen) {
-      const defaultStatus = booking.status2 || paymentStatusOptions[0] || 'Paid in Full';
-      setStatus2(defaultStatus);
-      const expectedAmount =
-        booking.amountPaid !== ''
-          ? Number(booking.amountPaid)
-          : Number(booking.totalAmountStage3) || Number(booking.totalAmount) || '';
-      setAmountPaid(expectedAmount);
-    }
-  }, [booking, isOpen, paymentStatusOptions]);
-
-  if (!isOpen || !booking) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,14 +46,13 @@ export const Stage4Modal: React.FC<Stage4ModalProps> = ({ booking, isOpen, onClo
 
     setSubmitting(true);
     try {
-      const res = await updateActual(booking.bookingNo, 4, {
+      const res = await saveStage(booking.bookingNo, 4, {
         status2,
         amountPaid: Number(amountPaid),
       });
 
       if (res.success !== false) {
         toast.success(`Payment recorded for ${booking.bookingNo}!`);
-        await refreshData();
         onClose();
       } else {
         toast.error(res.message || 'Failed to update payment');
@@ -119,7 +111,7 @@ export const Stage4Modal: React.FC<Stage4ModalProps> = ({ booking, isOpen, onClo
               onChange={(e) => setStatus2(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-lg text-slate-800 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all cursor-pointer font-medium"
             >
-              {paymentStatusOptions.map((opt) => (
+              {(paymentStatusOptions.includes(status2) ? paymentStatusOptions : [...paymentStatusOptions, status2]).map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>

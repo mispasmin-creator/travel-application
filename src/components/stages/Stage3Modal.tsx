@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, PlaneTakeoff, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { BookingRecord } from '../../types';
-import { updateActual, uploadFile } from '../../services/api';
+import { uploadFile } from '../../services/api';
 import { FileUpload } from '../common/FileUpload';
-import { useData } from '../../context/DataContext';
+import { useData, useMasterData } from '../../context/DataContext';
 import toast from 'react-hot-toast';
+import { COLS, hasValue } from '../../utils/columns';
 
 interface Stage3ModalProps {
   booking: BookingRecord | null;
@@ -12,8 +13,13 @@ interface Stage3ModalProps {
   onClose: () => void;
 }
 
-export const Stage3Modal: React.FC<Stage3ModalProps> = ({ booking, isOpen, onClose }) => {
-  const { refreshData, masterData } = useData();
+export const Stage3Modal: React.FC<Stage3ModalProps> = ({ booking, isOpen, onClose }) => (
+  isOpen && booking ? <Stage3Form key={booking.bookingNo} booking={booking} onClose={onClose} /> : null
+);
+
+const Stage3Form: React.FC<{ booking: BookingRecord; onClose: () => void }> = ({ booking, onClose }) => {
+  const { saveStage } = useData();
+  const masterData = useMasterData();
 
   const statusOfTravelOptions = React.useMemo(() => {
     const list = [...(masterData.statusOfTravel || [])];
@@ -37,31 +43,17 @@ export const Stage3Modal: React.FC<Stage3ModalProps> = ({ booking, isOpen, onClo
     return list;
   }, [masterData.typesOfBill, booking?.typeOfBill]);
 
-  const [statusOfTravel, setStatusOfTravel] = useState<string>('Travelled');
-  const [travelsName, setTravelsName] = useState('');
-  const [perTicketAmount, setPerTicketAmount] = useState<number | ''>('');
-  const [totalAmount, setTotalAmount] = useState<number | ''>('');
-  const [billNumber, setBillNumber] = useState('');
-  const [typeOfBill, setTypeOfBill] = useState('Tax Invoice');
-  const [charges, setCharges] = useState<number | ''>(0);
+  const [statusOfTravel, setStatusOfTravel] = useState(booking.statusOfTravel || statusOfTravelOptions[0] || 'Travelled');
+  const [travelsName, setTravelsName] = useState(booking.travelsNameStage3 || booking.travelsName);
+  const [perTicketAmount, setPerTicketAmount] = useState<number | ''>(() =>
+    hasValue(booking.rawRow[COLS.PER_TICKET_AMOUNT_S3]) ? Number(booking.perTicketAmountStage3) : Number(booking.perTicketAmount) || '');
+  const [totalAmount, setTotalAmount] = useState<number | ''>(() =>
+    hasValue(booking.rawRow[COLS.TOTAL_AMOUNT_S3]) ? Number(booking.totalAmountStage3) : Number(booking.totalAmount) || '');
+  const [billNumber, setBillNumber] = useState(() => booking.billNumber || `INV-${Math.floor(10000 + Math.random() * 90000)}`);
+  const [typeOfBill, setTypeOfBill] = useState(booking.typeOfBill || typeOfBillOptions[0] || 'Tax Invoice');
+  const [charges, setCharges] = useState<number | ''>(() => Number(booking.charges) || 0);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (booking && isOpen) {
-      const defaultStatus = booking.statusOfTravel || statusOfTravelOptions[0] || 'Travelled';
-      setStatusOfTravel(defaultStatus);
-      setTravelsName(booking.travelsNameStage3 || booking.travelsName || '');
-      setPerTicketAmount(booking.perTicketAmountStage3 !== '' ? Number(booking.perTicketAmountStage3) : (Number(booking.perTicketAmount) || ''));
-      setTotalAmount(booking.totalAmountStage3 !== '' ? Number(booking.totalAmountStage3) : (Number(booking.totalAmount) || ''));
-      setBillNumber(booking.billNumber || `INV-${Math.floor(10000 + Math.random() * 90000)}`);
-      setTypeOfBill(booking.typeOfBill || typeOfBillOptions[0] || 'Tax Invoice');
-      setCharges(booking.charges !== '' ? Number(booking.charges) : 0);
-      setSelectedFile(null);
-    }
-  }, [booking, isOpen, statusOfTravelOptions, typeOfBillOptions]);
-
-  if (!isOpen || !booking) return null;
 
   const isCancelled = statusOfTravel.toLowerCase().includes('cancel');
 
@@ -82,7 +74,7 @@ export const Stage3Modal: React.FC<Stage3ModalProps> = ({ booking, isOpen, onClo
         }
       }
 
-      const res = await updateActual(booking.bookingNo, 3, {
+      const res = await saveStage(booking.bookingNo, 3, {
         statusOfTravel,
         travelsName: isCancelled ? '' : travelsName.trim(),
         perTicketAmount: isCancelled ? 0 : (perTicketAmount === '' ? 0 : Number(perTicketAmount)),
@@ -95,7 +87,6 @@ export const Stage3Modal: React.FC<Stage3ModalProps> = ({ booking, isOpen, onClo
 
       if (res.success !== false) {
         toast.success(`Stage 3 recorded as ${statusOfTravel} for ${booking.bookingNo}!`);
-        await refreshData();
         onClose();
       } else {
         toast.error(res.message || 'Failed to update Stage 3');

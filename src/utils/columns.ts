@@ -83,8 +83,25 @@ export const safeNumber = (val: any, fallback = 0): number => {
   return isNaN(parsed) ? fallback : parsed;
 };
 
+const sheetDateFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const sheetTimeFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+// Older Apps Script deployments serialize Sheet date and time cells as UTC instants.
+const getSheetInstant = (value: unknown): Date | undefined => {
+  if (value instanceof Date) return isValid(value) ? value : undefined;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return;
+  const date = parseISO(value);
+  return isValid(date) ? date : undefined;
+};
+
 export const cleanFlightTime = (val: any): string => {
   if (!val) return '';
+  const instant = getSheetInstant(val);
+  if (instant) return sheetTimeFormat.format(instant);
   const str = safeString(val);
   if (str.includes('1899-12-30')) {
     const parts = str.split(/[ T]/);
@@ -97,6 +114,8 @@ export const cleanFlightTime = (val: any): string => {
 
 export const cleanDateForInput = (val: any): string => {
   if (!val) return '';
+  const instant = getSheetInstant(val);
+  if (instant) return sheetDateFormat.format(instant);
   const str = safeString(val).trim();
   const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
   if (match) {

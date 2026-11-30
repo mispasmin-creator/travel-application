@@ -2,27 +2,14 @@ import {
   User,
   MasterData,
   CreateBookingPayload,
-  UpdateActualPayload,
   UploadFilePayload,
   ApiResponse,
-  Stage1Payload,
-  Stage2Payload,
-  Stage3Payload,
-  Stage4Payload,
-  Stage5Payload,
   SaveUserPayload,
 } from '../types';
-import { COLS } from '../utils/columns';
-import { INITIAL_MOCK_ROWS, INITIAL_MOCK_MASTER } from './mockData';
-import { format } from 'date-fns';
+import { INITIAL_MOCK_MASTER } from './mockData';
 
 const STORAGE_KEY_URL = 'fms_apps_script_url';
 export const ACTIVE_DEPLOYMENT_URL = 'https://script.google.com/macros/s/AKfycbzNSL4_55F9puVC1RcmG7xiWYOI90gAHB8mPPVh9p1P0O4xfHCERGpLeEK29hin-ULEMA/exec';
-const DEFAULT_URL = import.meta.env.VITE_APPS_SCRIPT_URL || ACTIVE_DEPLOYMENT_URL;
-
-// In-memory persistent mock state for immediate offline testing/fallback of bookings
-let memoryRows: any[][] = [...INITIAL_MOCK_ROWS.map((r) => [...r])];
-let memoryMaster: MasterData = { ...INITIAL_MOCK_MASTER };
 
 export const getBaseUrl = (): string => {
   try {
@@ -57,11 +44,6 @@ export const resetToDefaultUrl = (): string => {
   return ACTIVE_DEPLOYMENT_URL;
 };
 
-export const resetMockData = () => {
-  memoryRows = [...INITIAL_MOCK_ROWS.map((r) => [...r])];
-  memoryMaster = { ...INITIAL_MOCK_MASTER };
-};
-
 /**
  * Fetch with timeout helper (Default 30s to accommodate Google Apps Script cold starts)
  */
@@ -90,7 +72,7 @@ export const testConnection = async (url: string): Promise<{ success: boolean; m
   }
 
   try {
-    const testUrl = `${url}${url.includes('?') ? '&' : '?'}action=getUsers`;
+    const testUrl = `${url}${url.includes('?') ? '&' : '?'}action=getUsers&profiles=1`;
     const res = await fetchWithTimeout(testUrl, { method: 'GET' }, 12000);
 
     if (!res.ok) {
@@ -100,92 +82,68 @@ export const testConnection = async (url: string): Promise<{ success: boolean; m
     const data = await res.json();
     if (Array.isArray(data)) {
       return { success: true, message: `Connected successfully! Found ${data.length} users.`, userCount: data.length };
-    } else if (data && typeof data === 'object') {
-      return { success: true, message: 'Connected to Apps Script endpoint successfully!' };
     }
-    return { success: false, message: 'Endpoint reached, but unexpected data format returned.' };
+    return { success: false, message: data?.message || 'Endpoint reached, but unexpected data format returned.' };
   } catch (err: any) {
     return { success: false, message: err?.message || 'Failed to connect. Check URL and Web App permissions (Anyone).' };
   }
 };
 
-/**
- * GET Users directly from Google Sheet (Login Page / Users tab)
- * CRITICAL: Never return fake mock users. Return live users or empty array.
- */
-export const fetchUsers = async (): Promise<User[]> => {
-  const url = getBaseUrl();
-  if (url && url.startsWith('http')) {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const endpoint = `${url}${url.includes('?') ? '&' : '?'}action=getUsers`;
-        const res = await fetchWithTimeout(endpoint, { method: 'GET' }, 20000);
-        if (res.ok) {
-          const text = await res.text();
-          if (text.startsWith('[') || text.startsWith('{')) {
-            const data = JSON.parse(text);
-            if (Array.isArray(data)) {
-              return data;
-            }
-          }
-        }
-        console.warn(`Live fetchUsers attempt ${attempt} returned non-ok status:`, res.status);
-      } catch (err) {
-        console.warn(`Live fetchUsers attempt ${attempt} failed:`, err);
-      }
-      if (attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
-  }
-  return [];
+const readEndpoint = (url: string, action: string, params: Record<string, string> = {}) =>
+  `${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams({ action, ...params })}`;
+
+const userReads = new Map<string, Promise<User[]>>();
+
+export const fetchUsers = (username?: string): Promise<User[]> => {
+  const params: Record<string, string> = username ? { username } : { profiles: '1' };
+  const url = readEndpoint(getBaseUrl(), 'getUsers', params);
+  const pending = userReads.get(url);
+  if (pending) return pending;
+  const request = fetchWithTimeout(url, {}, 15000).then(async res => {
+    if (!res.ok) throw new Error(`Could not load users (HTTP ${res.status})`);
+    const users: User[] = await res.json();
+    if (!Array.isArray(users)) throw new Error('Could not load users from Google Sheet');
+    return username ? users : users.map(({ username, role, firmName, permissions, hasPassword, password }) => ({
+      username, role, firmName, permissions,
+      hasPassword: hasPassword ?? (typeof password === 'string' ? Boolean(password.trim()) : undefined),
+    }));
+  }).finally(() => userReads.delete(url));
+  userReads.set(url, request);
+  return request;
 };
 
-// Last successful raw rows cache to prevent temporary UI flickering
-let cachedRawRows: any[][] = [];
-
-/**
- * GET Raw Data (54 Columns)
- */
-export const fetchData = async (): Promise<any[][]> => {
-  const url = getBaseUrl();
-  if (url && url.startsWith('http')) {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const endpoint = `${url}${url.includes('?') ? '&' : '?'}action=getData`;
-        const res = await fetchWithTimeout(endpoint);
-        if (res.ok) {
-          const text = await res.text();
-          if (text.startsWith('[') || text.startsWith('{')) {
-            const data = JSON.parse(text);
-            if (Array.isArray(data) && data.length > 0) {
-              cachedRawRows = data;
-              return data;
-            }
-          }
-        }
-        console.warn(`Live fetchData attempt ${attempt} returned non-ok status:`, res.status);
-      } catch (err) {
-        console.warn(`Live fetchData attempt ${attempt} failed:`, err);
-      }
-      // Wait 1s before retry
-      if (attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
+export const fetchData = async (url: string, view: string): Promise<{ rows: any[][]; legacy: boolean }> => {
+  // Older deployments ignore the view parameter and return raw rows in the same request.
+  const res = await fetchWithTimeout(readEndpoint(url, 'getData', { view }), { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Could not load bookings (HTTP ${res.status})`);
+  const data = await res.json();
+  if (Array.isArray(data)) return { rows: data, legacy: true };
+  if (!Array.isArray(data?.columns) || !Array.isArray(data?.rows)) {
+    throw new Error(data?.message || 'Unexpected booking list response');
   }
+  const columns: number[] = data.columns;
+  return {
+    legacy: false,
+    rows: data.rows.map((values: any[]) => {
+      const row: any[] = [];
+      columns.forEach((column, index) => { row[column] = values[index]; });
+      return row;
+    }),
+  };
+};
 
-  // If live fetch temporarily failed, preserve last cached data
-  if (cachedRawRows.length > 0) {
-    return cachedRawRows;
-  }
-  return [];
+export const fetchBookingDetail = async (url: string, bookingNo: string): Promise<any[]> => {
+  const res = await fetchWithTimeout(readEndpoint(url, 'getBooking', { bookingNo }), { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Could not load booking details (HTTP ${res.status})`);
+  const data = await res.json();
+  if (!Array.isArray(data?.row)) throw new Error(data?.message || 'Could not load booking details');
+  return data.row;
 };
 
 /**
  * GET Master Data (Firm Names, Types of Booking, Booked By, Head Travelers)
  */
-export const fetchMasterData = async (): Promise<MasterData> => {
+export const fetchMasterData = async (requireLive = false): Promise<MasterData> => {
   const url = getBaseUrl();
   if (url && url.startsWith('http')) {
     try {
@@ -203,7 +161,7 @@ export const fetchMasterData = async (): Promise<MasterData> => {
           throw new Error(`Invalid JSON received from Apps Script: ${text.slice(0, 100)}`);
         }
 
-        if (data && typeof data === 'object') {
+        if (data && typeof data === 'object' && !Array.isArray(data) && data.status !== 'error' && data.success !== false) {
           let bookingStatuses: string[] = [];
           if (Array.isArray(data.bookingStatuses) && data.bookingStatuses.length > 0) {
             bookingStatuses = data.bookingStatuses;
@@ -405,73 +363,59 @@ export const fetchMasterData = async (): Promise<MasterData> => {
           };
         }
       }
+      if (requireLive) throw new Error(res.ok ? 'Unexpected master data response' : `Server returned HTTP ${res.status}`);
     } catch (err: any) {
+      if (requireLive) throw err;
       console.warn('Live fetchMasterData failed:', err);
-      return memoryMaster;
+      return INITIAL_MOCK_MASTER;
     }
   }
-  return memoryMaster;
+  if (requireLive) throw new Error('Backend URL is not configured');
+  return INITIAL_MOCK_MASTER;
 };
 
 /**
- * POST createBooking
+ * POST booking changes to Apps Script
  * Note: Apps Script POST requests must be sent without Content-Type: application/json
  * to prevent CORS preflight issues.
  */
-export const createBooking = async (payload: Omit<CreateBookingPayload, 'action'>): Promise<ApiResponse> => {
+const saveBookingChange = async (
+  payload: CreateBookingPayload | { action: 'updateActual'; bookingNo: string; stage: number },
+  label: string,
+): Promise<ApiResponse> => {
   const url = getBaseUrl();
-  const bodyPayload: CreateBookingPayload = {
-    action: 'createBooking',
-    ...payload,
-  };
-
-  if (url && url.startsWith('http')) {
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: JSON.stringify(bodyPayload),
-      });
-
-      let jsonRes: any = {};
-      try {
-        jsonRes = await res.json();
-      } catch {
-        jsonRes = { success: res.ok, message: 'Response received' };
-      }
-      const isSuccess = jsonRes.status === 'success' || jsonRes.success === true || (res.ok && jsonRes.status !== 'error');
-      return {
-        success: isSuccess,
-        message: jsonRes.message || (isSuccess ? `Booking ${payload.bookingNo} created successfully` : 'Failed to create booking'),
-        bookingNo: jsonRes.bookingNo || payload.bookingNo,
-        data: jsonRes,
-      };
-    } catch (err: any) {
-      console.warn('Live createBooking error, applying to mock fallback:', err);
-    }
+  if (!url || !url.startsWith('http')) {
+    return { success: false, message: 'Backend URL is not configured' };
   }
 
-  // Mock Fallback Update
-  const newRow = new Array(54).fill('');
-  const nowStr = format(new Date(), 'yyyy-MM-dd HH:mm');
-  newRow[COLS.TIMESTAMP] = nowStr;
-  newRow[COLS.BOOKING_NO] = payload.bookingNo;
-  newRow[COLS.FIRM_NAME] = payload.firmName;
-  newRow[COLS.HEAD_TRAVELER] = payload.headTraveler;
-  newRow[COLS.OTHER_TRAVELERS] = payload.otherTravelers || '';
-  newRow[COLS.FLIGHT_DATE] = payload.flightDate;
-  newRow[COLS.FLIGHT_TIME] = payload.flightTime || '';
-  newRow[COLS.NO_OF_TICKETS] = payload.noOfTickets;
-  newRow[COLS.TYPE_OF_BOOKING] = payload.typeOfBooking;
-  newRow[COLS.BOOKED_BY] = payload.bookedBy;
-  newRow[COLS.AGENT_NAME] = payload.agentName || '';
-  newRow[COLS.AGENT_RATE] = payload.agentRate || '';
-  newRow[COLS.SELF_NAME] = payload.selfName || '';
-  newRow[COLS.SELF_RATE] = payload.selfRate || '';
+  const unconfirmed = `${label} save could not be confirmed`;
+  const beforeRetry = 'Refresh the booking list before retrying.';
+  try {
+    const res = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      return { success: false, message: `${unconfirmed} (HTTP ${res.status}). ${beforeRetry}` };
+    }
 
-  memoryRows.unshift(newRow);
-  return { success: true, message: `Booking ${payload.bookingNo} created successfully (Demo Mode)` };
+    const data = await res.json();
+    const success = data?.status === 'success' || (data?.status !== 'error' && data?.success === true);
+    return {
+      success,
+      message: data?.message || (success ? `${label} saved successfully` : `${unconfirmed}. ${beforeRetry}`),
+      bookingNo: data?.bookingNo || payload.bookingNo,
+      data,
+    };
+  } catch (err) {
+    console.warn(unconfirmed, err);
+    return { success: false, message: `${unconfirmed}. ${beforeRetry}` };
+  }
 };
+
+export const createBooking = (payload: Omit<CreateBookingPayload, 'action'>): Promise<ApiResponse> =>
+  saveBookingChange({ ...payload, action: 'createBooking' }, `Booking ${payload.bookingNo}`);
 
 /**
  * POST updateActual
@@ -482,92 +426,19 @@ export const updateActual = async (
   stage: 1 | 2 | 3 | 4 | 5,
   fields: Record<string, any>
 ): Promise<ApiResponse> => {
-  const url = getBaseUrl();
-  const bodyPayload = {
-    action: 'updateActual',
-    bookingNo,
-    stage,
-    ...fields,
-  };
-
-  if (url && url.startsWith('http')) {
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: JSON.stringify(bodyPayload),
-      });
-
-      let jsonRes: any = {};
-      try {
-        jsonRes = await res.json();
-      } catch {
-        jsonRes = { success: res.ok, message: `Stage ${stage} updated` };
-      }
-      const isSuccess = jsonRes.status === 'success' || jsonRes.success === true || (res.ok && jsonRes.status !== 'error');
-      return {
-        success: isSuccess,
-        message: jsonRes.message || (isSuccess ? `Stage ${stage} processed successfully` : `Failed to process Stage ${stage}`),
-        bookingNo: jsonRes.bookingNo || bookingNo,
-        stage,
-        data: jsonRes,
-      };
-    } catch (err: any) {
-      console.warn(`Live updateActual stage ${stage} error, updating mock fallback:`, err);
-    }
-  }
-
-  // Mock Fallback Update
-  const rowIndex = memoryRows.findIndex((r) => r[COLS.BOOKING_NO] === bookingNo);
-  const nowStr = format(new Date(), 'yyyy-MM-dd HH:mm');
-
-  if (rowIndex !== -1) {
-    const row = [...memoryRows[rowIndex]];
-    if (stage === 1) {
-      const p = fields as Stage1Payload;
-      row[COLS.INDENT_TIMESTAMP] = nowStr;
-      row[COLS.TRP_NO] = p.trpNo || '';
-      row[COLS.PERSON_NAME] = p.personName || '';
-      row[COLS.NO_OF_PERSONS] = p.noOfPersons || '';
-      row[COLS.FROM] = p.from || '';
-      row[COLS.TO] = p.to || '';
-      row[COLS.TYPE_OF_TRAVEL] = p.typeOfTravel || '';
-      row[COLS.DEPARTURE_DATE] = p.departureDate || '';
-      row[COLS.REASON] = p.reason || '';
-      if (p.uploadedFileUrl) row[COLS.UPLOADED_FILE_URL] = p.uploadedFileUrl;
-    } else if (stage === 2) {
-      const p = fields as Stage2Payload;
-      row[COLS.BOOKING_TIMESTAMP] = nowStr;
-      row[COLS.TRAVELS_NAME_S2] = p.travelsName || '';
-      row[COLS.PER_TICKET_AMOUNT_S2] = p.perTicketAmount || '';
-      row[COLS.TOTAL_AMOUNT_S2] = p.totalAmount || '';
-      row[COLS.STATUS_S2] = p.status || 'Confirmed';
-    } else if (stage === 3) {
-      const p = fields as Stage3Payload;
-      row[COLS.TRAVEL_TIMESTAMP] = nowStr;
-      row[COLS.STATUS_OF_TRAVEL] = p.statusOfTravel || 'Travelled';
-      row[COLS.TRAVELS_NAME_S3] = p.travelsName || '';
-      row[COLS.PER_TICKET_AMOUNT_S3] = p.perTicketAmount || '';
-      row[COLS.TOTAL_AMOUNT_S3] = p.totalAmount || '';
-      row[COLS.BILL_NUMBER] = p.billNumber || '';
-      row[COLS.TYPE_OF_BILL] = p.typeOfBill || '';
-      if (p.copyOfBillUrl) row[COLS.COPY_OF_BILL_URL] = p.copyOfBillUrl;
-      row[COLS.CHARGES] = p.charges || 0;
-    } else if (stage === 4) {
-      const p = fields as Stage4Payload;
-      row[COLS.PAYMENT_TIMESTAMP] = nowStr;
-      row[COLS.STATUS2] = p.status2 || 'Received';
-      row[COLS.AMOUNT_PAID] = p.amountPaid || '';
-    } else if (stage === 5) {
-      const p = fields as Stage5Payload;
-      row[COLS.TALLY_TIMESTAMP] = nowStr;
-      row[COLS.STATUS3] = p.status3 || 'Completed';
-      row[COLS.REMARK] = p.remark || '';
-    }
-    memoryRows[rowIndex] = row;
-  }
-
-  return { success: true, message: `Stage ${stage} recorded successfully (Demo Mode)` };
+  // The older web app numbers the two sets of carrier and fare fields separately.
+  const legacyFields = stage === 2 ? {
+    travelsName1: fields.travelsName,
+    perTicketAmount1: fields.perTicketAmount,
+    totalAmount1: fields.totalAmount,
+    status1: fields.status,
+  } : stage === 3 ? {
+    travelsName2: fields.travelsName,
+    perTicketAmount2: fields.perTicketAmount,
+    totalAmount2: fields.totalAmount,
+  } : {};
+  const result = await saveBookingChange({ ...fields, ...legacyFields, action: 'updateActual', bookingNo, stage }, `Stage ${stage}`);
+  return { ...result, stage };
 };
 
 /**
@@ -604,27 +475,21 @@ export const uploadFile = async (
 
   if (url && url.startsWith('http')) {
     try {
-      const res = await fetch(url, {
+      const res = await fetchWithTimeout(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(bodyPayload),
       });
       const data = await res.json();
-      if (data && (data.url || data.fileUrl)) {
+      if (res.ok && data?.status !== 'error' && data?.success !== false && (data?.url || data?.fileUrl)) {
         return { success: true, url: data.url || data.fileUrl, message: 'File uploaded to Drive successfully' };
       }
+      return { success: false, url: '', message: data?.message || 'Could not upload the file to Drive' };
     } catch (err) {
-      console.warn('Live uploadFile error, using mock file placeholder:', err);
+      console.warn('Drive upload failed:', err);
     }
   }
-
-  // Fallback demo file URL
-  const mockFileUrl = `https://drive.google.com/file/d/mock-${bookingNo}-stage${stage}-${Date.now()}/view`;
-  return {
-    success: true,
-    url: mockFileUrl,
-    message: `File "${file.name}" uploaded successfully (Demo Drive Link)`,
-  };
+  return { success: false, url: '', message: 'Could not upload the file to Drive' };
 };
 
 /**
@@ -645,12 +510,9 @@ export const saveUser = async (payload: Omit<SaveUserPayload, 'action'>): Promis
         body: JSON.stringify(bodyPayload),
       }, 30000);
       if (res.ok) {
-        const text = await res.text();
-        if (text.startsWith('{')) {
-          const data = JSON.parse(text);
-          return { success: data.status === 'success' || data.success === true, message: data.message || 'User saved successfully' };
-        }
-        return { success: true, message: 'User saved to Google Sheet successfully' };
+        const data = await res.json();
+        const success = data?.status === 'success' || (data?.status !== 'error' && data?.success === true);
+        return { success, message: data?.message || (success ? 'User saved successfully' : 'User save could not be confirmed') };
       }
       return { success: false, message: `Server returned HTTP ${res.status}` };
     } catch (err: any) {

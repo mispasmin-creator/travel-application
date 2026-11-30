@@ -9,7 +9,7 @@ interface StatPill {
 interface PageHeaderProps {
   icon: React.ElementType;
   title: string;
-  description: string;
+  description?: string;
   stats?: StatPill[];
   action?: {
     label: string;
@@ -38,9 +38,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
             <h1 className="text-lg font-bold text-slate-800 tracking-tight leading-snug">
               {title}
             </h1>
-            <p className="text-xs text-slate-500 font-normal">
-              {description}
-            </p>
+            {description && <p className="text-xs text-slate-500 font-normal">{description}</p>}
           </div>
         </div>
 

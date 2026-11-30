@@ -8,11 +8,10 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { BookingDetailsDrawer } from '../components/booking/BookingDetailsDrawer';
 import { BookingRecord } from '../types';
 import { formatDateDisplay, formatCurrency, safeNumber } from '../utils/columns';
-import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
 
 export const Reports: React.FC = () => {
-  const { bookings, loading } = useData();
+  const { bookings, loading, getReportRows } = useData();
 
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -21,6 +20,7 @@ export const Reports: React.FC = () => {
   const [selectedStage, setSelectedStage] = useState('ALL');
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // Extract unique firms & agents for filters
   const uniqueFirms = useMemo(() => {
@@ -77,14 +77,21 @@ export const Reports: React.FC = () => {
   const totalPaid = filteredBookings.reduce((sum, b) => sum + safeNumber(b.amountPaid), 0);
 
   // Export to Excel using SheetJS
-  const exportToExcel = () => {
+  const exportToExcel = async () => {
+    if (exporting) return;
     if (filteredBookings.length === 0) {
       toast.error('No records available to export');
       return;
     }
 
+    setExporting(true);
     try {
-      const exportRows = filteredBookings.map((b) => ({
+      const [records, XLSX] = await Promise.all([getReportRows(filteredBookings), import('xlsx')]);
+      if (!records.length) {
+        toast.error('No records available to export');
+        return;
+      }
+      const exportRows = records.map((b) => ({
         'Booking No': b.bookingNo,
         'Booking Date': b.timestamp,
         'Firm Name': b.firmName,
@@ -144,9 +151,11 @@ export const Reports: React.FC = () => {
 
       const fileName = `FMS_Travel_Report_${new Date().toISOString().split('T')[0]}.xlsx`;
       XLSX.writeFile(workbook, fileName);
-      toast.success(`Exported ${filteredBookings.length} records to ${fileName}`);
+      toast.success(`Exported ${records.length} records to ${fileName}`);
     } catch (err: any) {
       toast.error(`Export failed: ${err?.message || 'Error creating spreadsheet'}`);
+    } finally {
+      setExporting(false);
     }
   };
 

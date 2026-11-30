@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useDeferredValue, useState, useMemo } from 'react';
 import { Search, ChevronLeft, ChevronRight, Inbox, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 
 export interface ColumnDef<T> {
@@ -28,6 +28,8 @@ interface DataTableProps<T> {
   stickyFirstColumn?: boolean;
 }
 
+const tableCollator = new Intl.Collator(undefined, { numeric: true });
+
 export function DataTable<T extends { [key: string]: any }>({
   data,
   columns,
@@ -43,6 +45,7 @@ export function DataTable<T extends { [key: string]: any }>({
   stickyFirstColumn = true,
 }: DataTableProps<T>) {
   const [searchTerm, setSearchTerm] = useState('');
+  const search = useDeferredValue(searchTerm.trim().toLowerCase());
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -50,16 +53,15 @@ export function DataTable<T extends { [key: string]: any }>({
 
   // Filter
   const filteredData = useMemo(() => {
-    if (!searchTerm.trim()) return data;
-    const lower = searchTerm.toLowerCase();
-    if (searchFilter) return data.filter((item) => searchFilter(item, lower));
+    if (!search) return data;
+    if (searchFilter) return data.filter((item) => searchFilter(item, search));
     return data.filter((item) =>
       Object.values(item).some((val) => {
-        if (val === null || val === undefined) return false;
-        return String(val).toLowerCase().includes(lower);
+        if (val === null || val === undefined || typeof val === 'object') return false;
+        return String(val).toLowerCase().includes(search);
       })
     );
-  }, [data, searchTerm, searchFilter]);
+  }, [data, search, searchFilter]);
 
   // Sort
   const sortedData = useMemo(() => {
@@ -70,17 +72,18 @@ export function DataTable<T extends { [key: string]: any }>({
       if (valA === valB) return 0;
       if (valA === null || valA === undefined) return 1;
       if (valB === null || valB === undefined) return -1;
-      const compare = String(valA).localeCompare(String(valB), undefined, { numeric: true });
+      const compare = tableCollator.compare(String(valA), String(valB));
       return sortOrder === 'asc' ? compare : -compare;
     });
   }, [filteredData, sortKey, sortOrder]);
 
   // Pagination
   const totalPages = Math.ceil(sortedData.length / pageSize) || 1;
+  const page = Math.min(currentPage, totalPages);
   const paginatedData = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (page - 1) * pageSize;
     return sortedData.slice(start, start + pageSize);
-  }, [sortedData, currentPage, pageSize]);
+  }, [sortedData, page, pageSize]);
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -155,11 +158,9 @@ export function DataTable<T extends { [key: string]: any }>({
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="animate-pulse">
-                  {columns.map((_, cIdx) => (
-                    <td key={cIdx} className="px-4 py-3.5">
-                      <div className="h-4 bg-slate-100 rounded w-3/4"></div>
-                    </td>
-                  ))}
+                  <td colSpan={columns.length} className="px-4 py-3.5">
+                    <div className="h-4 bg-slate-100 rounded w-3/4"></div>
+                  </td>
                 </tr>
               ))
             ) : paginatedData.length === 0 ? (
@@ -238,11 +239,11 @@ export function DataTable<T extends { [key: string]: any }>({
           <span className="ml-2 font-medium">
             Showing{' '}
             <strong className="text-slate-900 font-mono">
-              {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}
+              {sortedData.length > 0 ? (page - 1) * pageSize + 1 : 0}
             </strong>{' '}
             to{' '}
             <strong className="text-slate-900 font-mono">
-              {Math.min(currentPage * pageSize, sortedData.length)}
+              {Math.min(page * pageSize, sortedData.length)}
             </strong>{' '}
             of <strong className="text-slate-900 font-mono">{sortedData.length}</strong> records
           </span>
@@ -250,19 +251,19 @@ export function DataTable<T extends { [key: string]: any }>({
 
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-            disabled={currentPage === 1}
+            onClick={() => setCurrentPage(page - 1)}
+            disabled={page === 1}
             className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
           <span className="px-2 font-medium text-slate-700">
-            Page <strong className="font-mono text-slate-900">{currentPage}</strong> of{' '}
+            Page <strong className="font-mono text-slate-900">{page}</strong> of{' '}
             <strong className="font-mono text-slate-900">{totalPages}</strong>
           </span>
           <button
-            onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-            disabled={currentPage === totalPages || totalPages === 0}
+            onClick={() => setCurrentPage(page + 1)}
+            disabled={page === totalPages}
             className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <ChevronRight className="w-4 h-4" />

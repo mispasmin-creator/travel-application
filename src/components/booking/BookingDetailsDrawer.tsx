@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Building2,
@@ -15,6 +15,7 @@ import {
 import { BookingRecord } from '../../types';
 import { StatusBadge } from '../common/StatusBadge';
 import { formatDateDisplay, formatCurrency } from '../../utils/columns';
+import { useData } from '../../context/DataContext';
 
 interface BookingDetailsDrawerProps {
   booking: BookingRecord | null;
@@ -23,14 +24,41 @@ interface BookingDetailsDrawerProps {
   onOpenStageAction?: (booking: BookingRecord, stage: number) => void;
 }
 
-export const BookingDetailsDrawer: React.FC<BookingDetailsDrawerProps> = ({
+export const BookingDetailsDrawer: React.FC<BookingDetailsDrawerProps> = ({ isOpen, booking, ...props }) => (
+  isOpen && booking ? <BookingDetailsLoader key={booking.bookingNo} booking={booking} {...props} /> : null
+);
+
+type OpenBookingDetailsProps = Omit<BookingDetailsDrawerProps, 'booking' | 'isOpen'> & { booking: BookingRecord };
+
+const BookingDetailsLoader: React.FC<OpenBookingDetailsProps> = ({ booking, onClose, onOpenStageAction }) => {
+  const { getBooking } = useData();
+  const [details, setDetails] = useState<BookingRecord>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void getBooking(booking).then(
+      result => { if (active) setDetails(result); },
+      () => { if (active) setError(true); },
+    );
+    return () => { active = false; };
+  }, [booking, getBooking]);
+
+  if (details) return <BookingDetailsContent booking={details} onClose={onClose} onOpenStageAction={onOpenStageAction} />;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40">
+      <div className="flex items-center gap-4 rounded-lg bg-white p-5 shadow-lg" role="status">
+        <span>{error ? 'Could not load booking details' : 'Loading booking details…'}</span>
+        <button type="button" onClick={onClose} aria-label="Close booking details"><X className="h-5 w-5" /></button>
+      </div>
+    </div>
+  );
+};
+
+const BookingDetailsContent: React.FC<OpenBookingDetailsProps> = ({
   booking,
-  isOpen,
   onClose,
   onOpenStageAction,
 }) => {
-  if (!isOpen || !booking) return null;
-
   const stages = [
     {
       num: 0,

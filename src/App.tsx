@@ -1,21 +1,22 @@
-import React from 'react';
+import React, { lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider } from './context/DataContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { Login } from './pages/Login';
-import { Dashboard } from './pages/Dashboard';
-import { BookingDetails } from './pages/BookingDetails';
-import { Stage1Indent } from './pages/Stage1Indent';
-import { Stage2Booking } from './pages/Stage2Booking';
-import { Stage3Travel } from './pages/Stage3Travel';
-import { Stage4Payment } from './pages/Stage4Payment';
-import { Stage5Tally } from './pages/Stage5Tally';
-import { Reports } from './pages/Reports';
-import { UserManagement } from './pages/UserManagement';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { UserPermissions } from './types';
+
+const Dashboard = lazy(() => import('./pages/Dashboard').then(page => ({ default: page.Dashboard })));
+const BookingDetails = lazy(() => import('./pages/BookingDetails').then(page => ({ default: page.BookingDetails })));
+const Stage1Indent = lazy(() => import('./pages/Stage1Indent').then(page => ({ default: page.Stage1Indent })));
+const Stage2Booking = lazy(() => import('./pages/Stage2Booking').then(page => ({ default: page.Stage2Booking })));
+const Stage3Travel = lazy(() => import('./pages/Stage3Travel').then(page => ({ default: page.Stage3Travel })));
+const Stage4Payment = lazy(() => import('./pages/Stage4Payment').then(page => ({ default: page.Stage4Payment })));
+const Stage5Tally = lazy(() => import('./pages/Stage5Tally').then(page => ({ default: page.Stage5Tally })));
+const Reports = lazy(() => import('./pages/Reports').then(page => ({ default: page.Reports })));
+const UserManagement = lazy(() => import('./pages/UserManagement').then(page => ({ default: page.UserManagement })));
 
 // Protected Route Guard
 const ProtectedRoute: React.FC<{ children: React.ReactNode; permission?: keyof UserPermissions }> = ({
@@ -54,11 +55,16 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; permission?: keyof U
   return <>{children}</>;
 };
 
+const LoginRoute = () => {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? <Navigate to="/" replace /> : <Login />;
+};
+
 export const App: React.FC = () => {
   return (
     <AuthProvider>
-      <DataProvider>
-        <BrowserRouter>
+      <BrowserRouter>
+        <DataProvider>
           <Toaster
             position="top-right"
             toastOptions={{
@@ -74,7 +80,7 @@ export const App: React.FC = () => {
           />
 
           <Routes>
-            <Route path="/login" element={<Login />} />
+            <Route path="/login" element={<LoginRoute />} />
 
             <Route
               path="/"
@@ -147,8 +153,8 @@ export const App: React.FC = () => {
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </BrowserRouter>
-      </DataProvider>
+        </DataProvider>
+      </BrowserRouter>
     </AuthProvider>
   );
 };

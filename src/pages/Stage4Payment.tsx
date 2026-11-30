@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { CreditCard, ArrowRight, CheckCircle2, Clock, History, Eye } from 'lucide-react';
+import { CreditCard, ArrowRight, Clock, History, Eye } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { paymentFormColumns } from '../utils/bookingTableColumns';
 import { DataTable, ColumnDef } from '../components/common/DataTable';
 import { PageHeader } from '../components/common/PageHeader';
 import { StatusBadge } from '../components/common/StatusBadge';
@@ -138,27 +139,12 @@ export const Stage4Payment: React.FC = () => {
       ),
     },
     {
-      header: 'Amount Paid',
-      accessorKey: 'amountPaid',
-      sortable: true,
-      cell: (b) => (
-        <span className="font-mono font-bold text-xs text-emerald-700">
-          {formatCurrency(b.amountPaid || b.totalAmountStage3 || b.totalAmount)}
-        </span>
-      ),
-    },
-    {
-      header: 'Payment Status',
-      accessorKey: 'status2',
-      sortable: true,
-      cell: (b) => <StatusBadge status={b.status2 || 'Received'} size="sm" />,
-    },
-    {
       header: 'Payment Recorded On',
       accessorKey: 'paymentTimestamp',
       sortable: true,
       cell: (b) => <span className="text-xs text-slate-500 font-mono">{formatDateDisplay(b.paymentTimestamp, true)}</span>,
     },
+    ...paymentFormColumns,
     {
       header: 'Action',
       className: 'text-right',
